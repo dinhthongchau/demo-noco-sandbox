@@ -1,208 +1,213 @@
-import * as fs from 'node:fs'
-import * as path from 'node:path'
+import fs from 'node:fs'
+import path from 'node:path'
 import { openai } from '@ai-sdk/openai'
 import { generateText } from 'ai'
-import { Sandbox, Result } from '@e2b/code-interpreter'
-import { OutputMessage } from '@e2b/code-interpreter'
-import * as dotenv from 'dotenv'
+import { Sandbox } from '@e2b/code-interpreter'
+import 'dotenv/config'
+import axios from 'axios'
 
-dotenv.config()
+// NocoDB configuration from env
+const NOCODB_URL = process.env.NOCODB_BASE_URL
+const NOCODB_API_TOKEN = process.env.NOCODB_API_TOKEN
+const NOCODB_TABLE_ID = process.env.NOCODB_TABLE_ID
 
-// Create output directory if it doesn't exist
+// Create output directory
 const outputDir = path.join(process.cwd(), 'output')
 if (!fs.existsSync(outputDir)) {
     fs.mkdirSync(outputDir, { recursive: true })
 }
 
-const requestUser = "Thống kê xuất ra hình matlotlib đẹp mắt, danh sách công ty và thành bảng cột , xem công ty nào có nhiều contact nhất. Từ nguồn bảng CONTACT, cụ thể thông tin "
-const MODEL_NAME = 'gpt-4o'
-const SYSTEM_PROMPT = `You are a Python data scientist. Your job is to write executable Python code to complete tasks.
+// User request
+const userRequest = "Thống kê xuất ra hình matplotlib đẹp mắt, danh sách công ty và thành bảng cột, xem công ty nào có nhiều contact nhất. Từ nguồn bảng CONTACT"
 
-**CRITICAL: You MUST respond ONLY with Python code in markdown code blocks. NO explanations, NO text outside code blocks.**
-
-## Format Requirements:
-- ALWAYS start your response with a \`\`\`python code block
-- ALWAYS end with closing \`\`\`
-- ONLY write code - no explanations before or after
-
-## Example Response Format:
-\`\`\`python
-import matplotlib.pyplot as plt
-import numpy as np
-
-# Your code here
-# Generate plot
-plt.savefig('chart.png', dpi=100, bbox_inches='tight')
-plt.close()
-\`\`\`
-
-## Available Libraries:
-- numpy, pandas, matplotlib, seaborn (pre-installed)
-- You can install others with: import subprocess; subprocess.check_call([sys.executable, '-m', 'pip', 'install', '-q', 'package_name'])
-
-## Important:
-- Always save visualizations as PNG using plt.savefig()
-- Always close figures with plt.close()
-- Code runs in isolated sandbox environment
-- Output will be captured automatically`
-
-// Function to download files from sandbox and save to output directory
-async function downloadSandboxFiles(codeInterpreter: Sandbox, filePattern: string = '*.png'): Promise<string[]> {
+async function downloadSandboxFiles(sandbox: Sandbox): Promise<string[]> {
     const workingDir = '/home/user'
     const downloadedFiles: string[] = []
 
     try {
-        const files = await codeInterpreter.files.list(workingDir)
-        console.log(`📂 Files in sandbox: ${JSON.stringify(files)}`)
+        const files = await sandbox.files.list(workingDir)
 
-        for (const file of files) {
-            if (file.name.match(/\.png$/i)) {
-                const filePath = `${workingDir}/${file.name}`
-                console.log(`📥 Downloading ${file.name} from sandbox...`)
+        const userFiles = files.filter(file =>
+            file.type !== 'dir' &&
+            !file.name.startsWith('.') &&
+            !file.name.includes('ijava')
+        )
 
-                const content = await codeInterpreter.files.read(filePath)
-                const outputPath = path.join(outputDir, file.name)
+        if (userFiles && userFiles.length > 0) {
+            console.log(`\n📥 Found ${userFiles.length} file(s):\n`)
 
-                // Handle both base64 and raw binary data
-                let fileData: Buffer
-                if (typeof content === 'string') {
-                    // Check for PNG magic bytes (0x89 0x50 0x4E 0x47)
-                    // If we get UTF-8 replacement character (U+FFFD), use latin1 encoding
-                    const firstCharCode = content.charCodeAt(0)
-                    if (firstCharCode === 0xFFFD || firstCharCode === 0x89) {
-                        // Raw binary data
-                        fileData = Buffer.from(content, 'latin1')
+            for (const file of userFiles) {
+                try {
+                    const filePath = `${workingDir}/${file.name}`
+                    const content = await sandbox.files.read(filePath)
+                    const outputPath = path.join(outputDir, file.name)
+
+                    // Handle binary files (PNG, JPG)
+                    if (file.name.endsWith('.png') || file.name.endsWith('.jpg') || file.name.endsWith('.jpeg')) {
+                        if (typeof content === 'string') {
+                            const firstCharCode = content.charCodeAt(0)
+                            let fileData: Buffer
+
+                            if (firstCharCode === 0xFFFD || firstCharCode === 0x89) {
+                                fileData = Buffer.from(content, 'latin1')
+                            } else {
+                                const isBase64 = /^[A-Za-z0-9+/]+=*$/.test(content.substring(0, 100))
+                                fileData = isBase64 ? Buffer.from(content, 'base64') : Buffer.from(content, 'latin1')
+                            }
+                            fs.writeFileSync(outputPath, fileData)
+                            console.log(`   ✅ ${file.name} (${fileData.length} bytes)`)
+                        } else if (Buffer.isBuffer(content)) {
+                            fs.writeFileSync(outputPath, content)
+                            console.log(`   ✅ ${file.name} (${(content as Buffer).length} bytes)`)
+                        }
                     } else {
-                        // Assume base64 encoded
-                        fileData = Buffer.from(content, 'base64')
+                        // Text files (CSV, JSON)
+                        fs.writeFileSync(outputPath, content)
+                        console.log(`   ✅ ${file.name}`)
                     }
-                } else if (Buffer.isBuffer(content)) {
-                    fileData = content
-                } else {
-                    fileData = Buffer.from(String(content), 'latin1')
-                }
 
-                fs.writeFileSync(outputPath, fileData)
-                console.log(`✅ Saved to: ${outputPath}`)
-                downloadedFiles.push(outputPath)
+                    downloadedFiles.push(outputPath)
+                } catch (error: any) {
+                    console.error(`   ❌ ${file.name}: ${error.message}`)
+                }
             }
         }
     } catch (error) {
-        console.log(`⚠️ Could not download files from sandbox: ${error}`)
+        console.log(`⚠️ Could not download files: ${error}`)
     }
 
     return downloadedFiles
 }
 
-// Function to execute code using E2B Code Interpreter
-async function codeInterpret(codeInterpreter: Sandbox, code: string): Promise<Result[]> {
-    console.log('🔧 Running code interpreter...')
+async function main() {
+    console.log('🚀 NocoDB AI Agent\n')
+    console.log(`📝 Request: "${userRequest}"\n`)
 
-    const exec = await codeInterpreter.runCode(code, {
-        onStderr: (msg: OutputMessage) => console.log('[stderr]', msg),
-        onStdout: (stdout: OutputMessage) => console.log('[stdout]', stdout),
+    const sandbox = await Sandbox.create()
+    console.log('✅ Sandbox created\n')
+
+    // Fetch NocoDB data via OpenAPI
+    console.log('📖 Fetching OpenAPI spec...')
+    let apiEndpoints = ''
+    try {
+        const openApiContent = fs.readFileSync(path.join(process.cwd(), 'openapi.json'), 'utf-8')
+        const openApi = JSON.parse(openApiContent)
+        const relevantPath = '/api/v2/tables/{tableId}/records'
+        if (openApi.paths && openApi.paths[relevantPath]) {
+            apiEndpoints = JSON.stringify({ [relevantPath]: openApi.paths[relevantPath] }, null, 2)
+        }
+        console.log('✅ OpenAPI spec loaded\n')
+    } catch (error: any) {
+        console.log('⚠️ Could not load OpenAPI spec\n')
+    }
+
+    // Fetch table schema
+    console.log('🔍 Fetching NocoDB table schema...')
+    let tableSchema = ''
+    try {
+        const response = await axios.get(
+            `${NOCODB_URL}/api/v2/meta/tables/${NOCODB_TABLE_ID}`,
+            {
+                headers: {
+                    'xc-token': NOCODB_API_TOKEN,
+                    'Content-Type': 'application/json'
+                }
+            }
+        )
+
+        const fields = response.data.columns || []
+        const fieldsList = fields
+            .filter((col: any) => !col.system)
+            .map((col: any) => `- ${col.title} (${col.uidt})`)
+            .join('\n')
+
+        tableSchema = `Table Schema:\n${fieldsList}`
+        console.log('✅ Schema fetched\n')
+    } catch (error: any) {
+        console.log('⚠️ Could not fetch schema\n')
+        tableSchema = 'Table Schema: Unable to fetch'
+    }
+
+    // Install packages
+    console.log('📦 Installing packages...')
+    await sandbox.runCode(`
+import subprocess, sys
+for pkg in ['requests', 'pandas', 'matplotlib', 'seaborn']:
+    subprocess.check_call([sys.executable, '-m', 'pip', 'install', '-q', pkg])
+print("✅ Packages installed")
+`)
+    console.log('✅ Done\n')
+
+    // Generate code with AI
+    console.log('🧠 Generating Python code...')
+
+    const systemPrompt = `You are a Python developer. Generate Python code to:
+1. Fetch data from NocoDB API
+2. Process and analyze the data
+3. Create visualizations and save files (PNG, CSV, JSON)
+
+NocoDB API Info:
+- URL: ${NOCODB_URL}
+- Token: ${NOCODB_API_TOKEN}
+- Table ID: ${NOCODB_TABLE_ID}
+
+${apiEndpoints}
+
+${tableSchema}
+
+Requirements:
+- Use requests library to fetch data from NocoDB API
+- Use pandas for data processing
+- Use matplotlib/seaborn for charts
+- Save outputs as PNG, CSV, JSON files
+- For PNG: plt.savefig('filename.png', dpi=100, bbox_inches='tight'), then plt.close()
+- Print status messages
+- Only output executable Python code, no explanations`
+
+    const { text: generatedCode } = await generateText({
+        model: openai('gpt-4o'),
+        system: systemPrompt,
+        prompt: `User request: "${userRequest}"\n\nGenerate Python code to fulfill this request.`
     })
 
-    if (exec.error) {
-        console.log('❌ Code Interpreter ERROR:', exec.error)
-        throw new Error(exec.error.value)
-    }
-    return exec.results
-}
+    // Clean code
+    let cleanCode = generatedCode
+        .replace(/```python\n?/g, '')
+        .replace(/```\n?/g, '')
+        .trim()
 
+    console.log('\n📝 Generated Code:')
+    console.log('─'.repeat(60))
+    console.log(cleanCode)
+    console.log('─'.repeat(60))
+    console.log('\n▶️  Executing...\n')
 
-// Function to chat with the AI model using Vercel AI SDK
-async function chat(codeInterpreter: Sandbox, userMessage: string): Promise<Result[]> {
-    console.log(`\n${'='.repeat(60)}\n📝 User Message: ${userMessage}\n${'='.repeat(60)}`)
-
+    // Execute
     try {
-        const { text: response } = await generateText({
-            model: openai(MODEL_NAME),
-            system: SYSTEM_PROMPT,
-            prompt: userMessage,
-        })
-
-        console.log('\n🤖 Model response:')
-        console.log(response)
-
-        // Extract Python code from markdown code blocks
-        const codeMatch = response.match(/```python\n([\s\S]*?)\n```/)
-        if (codeMatch && codeMatch[1]) {
-            const code = codeMatch[1]
-            console.log('\n💻 CODE TO EXECUTE:')
-            console.log(code)
-            console.log('─'.repeat(60))
-            const codeInterpreterResults = await codeInterpret(codeInterpreter, code)
-            return codeInterpreterResults
+        const result = await sandbox.runCode(cleanCode)
+        if (result.error) {
+            console.error('❌ Error:', result.error)
         } else {
-            console.log('⚠️ No Python code block found in response')
-            return []
-        }
-    } catch (error) {
-        console.error('❌ Error during API call:', error)
-        throw error
-    }
-}
+            console.log(result.text)
 
-
-async function run() {
-    const codeInterpreter = await Sandbox.create()
-    // Let the model do the task
-    try {
-        console.log(`📁 Output directory: ${outputDir}\n`)
-
-        const codeInterpreterResults = await chat(
-            codeInterpreter,
-            requestUser
-        )
-        console.log('codeInterpreterResults:', codeInterpreterResults)
-
-        const result = codeInterpreterResults[0]
-        console.log('Result object:', result)
-
-        if (result && result.png) {
-            const outputPath = path.join(outputDir, 'image_1.png')
-            fs.writeFileSync(outputPath, Buffer.from(result.png, 'base64'))
-            console.log(`✅ Saved image_1.png to ${outputPath}`)
-        } else {
-            console.log('⚠️ No PNG data available from result object.')
-            // Try downloading files from sandbox instead
-            console.log('📥 Attempting to download files from sandbox...')
-            const downloadedFiles = await downloadSandboxFiles(codeInterpreter)
-            if (downloadedFiles.length === 0) {
-                console.log('No files were downloaded.')
-                return
+            // Check if result has PNG data
+            if (result.results && result.results[0] && result.results[0].png) {
+                const pngData = result.results[0].png
+                const imagePath = path.join(outputDir, 'chart.png')
+                fs.writeFileSync(imagePath, Buffer.from(pngData, 'base64'))
+                console.log(`\n✅ Image saved: chart.png`)
             }
         }
 
-        const codeInterpreterResults2 = await chat(
-            codeInterpreter,
-            'Based on the height distribution chart shown, what is the name of this statistical distribution? Show me the distribution function.'
-        )
-        console.log('codeInterpreterResults:', codeInterpreterResults2)
-
-        const result2 = codeInterpreterResults2[0]
-        console.log('Result object:', result2)
-
-        if (result2 && result2.png) {
-            const outputPath = path.join(outputDir, 'image_2.png')
-            fs.writeFileSync(outputPath, Buffer.from(result2.png, 'base64'))
-            console.log(`✅ Saved image_2.png to ${outputPath}`)
-        } else {
-            console.log('⚠️ No PNG data available for second result.')
-            // Try downloading files from sandbox instead
-            console.log('📥 Attempting to download files from sandbox...')
-            await downloadSandboxFiles(codeInterpreter)
-        }
-
-        console.log(`\n🎉 All output files saved to: ${outputDir}`)
-    } catch (error) {
-        console.error('An error occurred:', error)
-        throw error;
-    } finally {
-        await codeInterpreter.kill()
+        // Download other files from sandbox
+        await downloadSandboxFiles(sandbox)
+        console.log(`\n✨ All files saved to: ${outputDir}`)
+    } catch (error: any) {
+        console.error('❌ Error:', error.message)
     }
 
+    await sandbox.kill()
+    console.log('\n✅ Done')
 }
 
-run()
+main().catch(console.error)
