@@ -148,7 +148,7 @@ print("✅ Packages installed")
 
 NocoDB API Info:
 - URL: ${NOCODB_URL}
-- Token: ${NOCODB_API_TOKEN}
+- Token: <use environment variable>
 - Table ID: ${NOCODB_TABLE_ID}
 
 ${apiEndpoints}
