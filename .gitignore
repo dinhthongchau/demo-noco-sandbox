@@ -1,8 +1,5 @@
 # Output files
-output/
-output_*
 *.csv
-*.json
 *.png
 *.jpg
 *.jpeg
