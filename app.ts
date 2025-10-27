@@ -141,28 +141,41 @@ print("✅ Packages installed")
     // Generate code with AI
     console.log('🧠 Generating Python code...')
 
-    const systemPrompt = `You are a Python developer. Generate Python code to:
+    const systemPrompt = `You are a Python developer. Generate ONLY executable Python code.
+
+TASK:
 1. Fetch data from NocoDB API
 2. Process and analyze the data
 3. Create visualizations and save files (PNG, CSV, JSON)
 
 NocoDB API Info:
 - URL: ${NOCODB_URL}
-- Token: <use environment variable>
+- API Token: ${NOCODB_API_TOKEN}
 - Table ID: ${NOCODB_TABLE_ID}
 
 ${apiEndpoints}
 
 ${tableSchema}
 
-Requirements:
-- Use requests library to fetch data from NocoDB API
-- Use pandas for data processing
-- Use matplotlib/seaborn for charts
-- Save outputs as PNG, CSV, JSON files
+STRICT REQUIREMENTS:
+- Write ONLY pure Python code - NO comments, NO notes, NO explanations
+- Every line must be valid Python executable code
+- If you need to include text, use it ONLY inside Python strings (for print statements)
+- NEVER add explanatory text outside code blocks
+- Wrap API calls in try-except blocks with proper error handling
+- Use .raise_for_status() after requests.get()
+- Return empty list if API fails, do NOT use exit() or sys.exit() - NEVER USE exit()
+- Use if/else structure to handle missing data, do NOT use exit()
+- Check if data is empty before processing with if statements
+- Check if required columns exist before processing with if statements
+- Use pandas for data processing with proper null checks
+- Fill NaN values with empty strings or drop rows
+- Use matplotlib/seaborn for charts, always check if data is not empty before plotting
 - For PNG: plt.savefig('filename.png', dpi=100, bbox_inches='tight'), then plt.close()
-- Print status messages
-- Only output executable Python code, no explanations`
+- Print clear status messages using print()
+- CRITICAL: Always try to generate output files even if some processing fails
+- CRITICAL: End with a final print("DONE") statement
+- Start code immediately with imports, no preamble`
 
     const { text: generatedCode } = await generateText({
         model: openai('gpt-4o'),

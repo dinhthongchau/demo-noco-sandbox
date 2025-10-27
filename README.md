@@ -1,176 +1,86 @@
-# NocoDB AI Agent with E2B Sandbox
+# I. General Introduction
+Currently, I am demonstrating a system that automatically analyzes and visualizes data from NocoDB using AI. The system uses the E2B Code Interpreter as a secure sandbox environment to run Python code. This is one of the five main features E2B is commonly used for—specifically, data analysis and visualization with AI.
 
-A powerful AI-driven data analysis tool that fetches real data from NocoDB, generates Python code using GPT-4o, executes it in a secure E2B sandbox, and generates beautiful visualizations and reports.
 
-## Features
+## II. Technologies Used
+The system combines several key technologies:
+- E2B Sandbox
+- NocoDB
+- OpenAI API (model: GPT-4o)
+- Python (pandas for data processing, matplotlib/seaborn for charting)
 
-✨ **Key Capabilities:**
-- 🗄️ **NocoDB Integration** - Fetch real data from your NocoDB tables
-- 🤖 **AI Code Generation** - GPT-4o automatically generates Python code
-- 📖 **OpenAPI Integration** - Uses NocoDB OpenAPI spec for API reference
-- 📊 **Data Processing** - Pandas for data manipulation and analysis
-- 📈 **Visualizations** - Matplotlib and Seaborn for beautiful charts
-- 💾 **File Export** - Saves output as PNG, CSV, and JSON files
-- 🔒 **Secure Sandbox** - Code executes in isolated E2B sandbox
-- 📁 **Auto Download** - All files automatically saved to output folder
-
-## Quick Start
-
-```bash
-npm install
-npx tsx app.ts
+## III. Overall Workflow
+```
+User request: "Statistical analysis of which company has the most contacts"
+         ↓
+GPT-4o generates Python code based on the request and database schema
+         ↓
+E2B Sandbox runs the code in a secure Python environment
+         ↓
+Code calls the NocoDB API to fetch data
+         ↓
+pandas processes data + matplotlib draws chart
+         ↓
+Saves PNG/CSV/JSON files in the sandbox
+         ↓
+Downloads the files to the local machine (output/ directory)
+         ↓
+Completion - User immediately receives the chart and report
 ```
 
-## Environment Setup
+## IV. Operational Process
+First, the system initializes an E2B sandbox (an isolated Python environment) and creates an output directory to store results. NocoDB connection information (URL, API token, table ID) is loaded from the .env file. The system performs two actions:
 
-Create `.env` file:
+- Reads the `openapi.json` file to understand the NocoDB API structure (only extracting necessary endpoints, not sending the full spec to save LLM tokens—reducing prompt size by ~90%).
+- Calls the NocoDB API to fetch the table schema (which columns exist, what data types they are).
 
-```env
-NOCODB_BASE_URL=https://app.nocodb.com
-NOCODB_API_TOKEN=your_token
-NOCODB_TABLE_ID=your_table_id
-OPENAI_API_KEY=your_key
-E2B_API_KEY=your_key
-```
+Inside the sandbox, the system automatically installs required libraries:
 
-## How It Works
+- `requests` - to call the API for data
+- `pandas` - for data processing and analysis
+- `matplotlib`, `seaborn` - for charting
 
-1. Load OpenAPI spec from `openapi.json`
-2. Fetch NocoDB table schema
-3. Install Python packages (requests, pandas, matplotlib, seaborn)
-4. Generate Python code using GPT-4o
-5. Execute code in E2B sandbox
-6. Download all generated files to output folder
+Next is the code generation step. The system sends to GPT-4o:
 
-## Output Files
+- The user's request (e.g., "Analyze which company has the most contacts, and output a beautiful chart")
+- NocoDB connection information
+- Data table schema
+- API structure
 
-- `chart.png` - Main visualization
-- `*.csv` - Data exports
-- `*.json` - JSON exports
+The LLM automatically generates complete Python code that can run immediately without modification. The user only commands what needs to be done; the AI handles the rest.
 
-## Customization
+The code is cleaned (removing markdown characters if present) and run in the sandbox. This code will:
 
-Edit `userRequest` in `app.ts`:
+- Call the NocoDB API to fetch data
+- Use pandas for analysis and aggregation
+- Draw a chart using matplotlib/seaborn
+- Save results as PNG, CSV, or JSON files
 
-```typescript
-const userRequest = "Your custom request here"
-```
+After the code finishes execution, the system scans the sandbox directory and downloads all result files to the local output directory. The system handles image (binary) and text files separately to ensure correct download.
 
-## Example Requests
+Finally, the sandbox is terminated to save resources.
 
-```
-"Liệt kê tất cả contacts và lưu thành CSV"
-"Tạo biểu đồ cột cho các công ty"
-"Xuất dữ liệu contacts theo lĩnh vực"
-```
+After execution, the user will find the following in the output directory:
 
-## Supported Libraries
+- `chart.png`: Visualization chart
+- `data.csv`: Processed data (if the code generated this file)
+- `results.json`: Analysis results in JSON format (if available)
 
-**Pre-installed:**
-- requests - HTTP client
-- pandas - Data processing
-- matplotlib - Plotting
-- seaborn - Statistical visualization
+## V. Comparison with Traditional Methods
+*(To be completed)*
 
-**Can install:**
-- numpy, openpyxl, plotly, faker, scipy, etc.
+## VI. Limitations, Future Development Directions
 
-## Technical Details
+- Cannot connect to external PostgreSQL (requires Business Plan ($24/editor/month)).
+- Alternative approach: export data from NocoDB to JSON, then import into PostgreSQL for manipulation. However, this has drawbacks: manual export/import and non-realtime data.
+- Other approach: use MCP to interact with the database via Cursor, ClaudeCode (more limitations than code generation).
+- Can add more file handling to process analysis via local file upload or save the generated analysis code (for reuse with newly updated data later).
 
-### Binary File Handling
-- Detects UTF-8 replacement character (U+FFFD)
-- Uses latin1 encoding for raw binary
-- Properly decodes base64 images
+## VII. Conclusion
+This system combines the power of the LLM API, a secure sandbox (E2B), and a flexible database (NocoDB) to create an automated data analysis tool. This solution is particularly suitable for teams that need quick data analysis, routine report generation, or insight discovery from a database without spending time writing manual code.
 
-### Error Handling
-- Gracefully handles missing OpenAPI spec
-- Falls back if API calls fail
-- Proper sandbox cleanup
+## VIII. References
+- GPT-4o Code Interpreter in JS/TS: https://github.com/e2b-dev/e2b-cookbook/tree/main/examples/gpt-4o-js
+- NocoDB and e2b Docs
 
-### Security
-- Code executes in isolated sandbox
-- Credentials passed only to sandbox
-- Auto resource cleanup
 
-## Project Structure
-
-```
-n2b_test/
-├── app.ts              Main application
-├── openapi.json        NocoDB API spec
-├── tsconfig.json       TypeScript config
-├── package.json        Dependencies
-├── .env               Environment variables
-├── output/            Generated files
-└── README.md         This file
-```
-
-## Troubleshooting
-
-**Missing openapi.json**
-- Ensure file exists in project root
-- Export from NocoDB if needed
-
-**Invalid NocoDB Token**
-- Check NOCODB_API_TOKEN in .env
-- Verify token in NocoDB settings
-
-**OpenAI API Error**
-- Verify OPENAI_API_KEY
-- Check API access and limits
-
-**E2B Sandbox Error**
-- Verify E2B_API_KEY
-- Check account status
-
-## Performance Tips
-
-1. Be specific in requests
-2. Large tables take longer
-3. Simple requests run faster
-4. Run one at a time
-
-## Limitations
-
-- Sandbox timeout: ~5 minutes
-- Rate limits on OpenAI/E2B
-- Network access to public APIs only
-
-## Dependencies
-
-```json
-{
-  "@ai-sdk/openai": "^2.0.53",
-  "@e2b/code-interpreter": "^2.1.0",
-  "ai": "^5.0.78",
-  "axios": "^1.7.7",
-  "dotenv": "^17.2.3"
-}
-```
-
-## Development
-
-```bash
-npx tsc                  # Build
-npx tsx app.ts          # Run
-npx tsc --noEmit        # Type check
-```
-
-## License
-
-MIT
-
-## Changelog
-
-### v1.0.0 (2025-10-27)
-- Initial release
-- NocoDB integration
-- OpenAPI spec loading
-- AI code generation with GPT-4o
-- E2B sandbox execution
-- Multi-format file export
-- Binary file handling
-
----
-
-**Made with ❤️ for data analysis automation**
