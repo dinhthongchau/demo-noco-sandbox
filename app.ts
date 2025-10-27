@@ -14,9 +14,7 @@ if (!fs.existsSync(outputDir)) {
     fs.mkdirSync(outputDir, { recursive: true })
 }
 
-//const requestUser = "Thống kê xuất ra hình matlotlib đẹp mắt, danh sách công ty và thành bảng cột , xem công ty nào có nhiều contact nhất. Từ nguồn bảng CONTACT, cụ thể thông tin "
-// 'Plot a chart visualizing the height distribution of men based on the data you know.'
-const requestUser = 'Plot a chart visualizing the height distribution of men based on the data you know.'
+const requestUser = "Thống kê xuất ra hình matlotlib đẹp mắt, danh sách công ty và thành bảng cột , xem công ty nào có nhiều contact nhất. Từ nguồn bảng CONTACT, cụ thể thông tin "
 const MODEL_NAME = 'gpt-4o'
 const SYSTEM_PROMPT = `You are a Python data scientist. Your job is to write executable Python code to complete tasks.
 
